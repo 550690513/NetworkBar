@@ -12,6 +12,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var lastRx: UInt32?
     private var lastTx: UInt32?
     private var lastTime: TimeInterval = 0
+    private var itemWidth: CGFloat = 0
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem.menu = makeMenu()
@@ -91,8 +92,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ]
         let textSize = (text as NSString).size(withAttributes: attrs)
 
+        if itemWidth == 0 {
+            // 宽度按所有可能出现的最宽格式一次测得并固定，网速变化只换文字不换宽度，
+            // 否则状态项宽度随网速伸缩，会带动菜单栏上相邻图标左右晃动
+            itemWidth = ceil(Self.widestSpeedTextWidth(font: font)) + 4
+            statusItem.length = itemWidth
+        }
+
         let barHeight = NSStatusBar.system.thickness
-        let image = NSImage(size: NSSize(width: ceil(textSize.width), height: barHeight), flipped: false) { _ in
+        let image = NSImage(size: NSSize(width: itemWidth, height: barHeight), flipped: false) { _ in
             (text as NSString).draw(
                 at: NSPoint(x: 0, y: (barHeight - textSize.height) / 2),
                 withAttributes: attrs
@@ -101,6 +109,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         image.isTemplate = true
         button.image = image
+
+        if ProcessInfo.processInfo.environment["NETWORKBAR_DEBUG"] == "1" {
+            print(String(format: "[bar] text %.1fpt → item %.1fpt", textSize.width, itemWidth))
+            fflush(stdout)
+        }
+    }
+
+    /// 遍历 SpeedFormatter 各档位可能输出的最宽格式，含四舍五入进位（如 99.96 B/s → "100.0 B/s"）
+    private static func widestSpeedTextWidth(font: NSFont) -> CGFloat {
+        let attrs: [NSAttributedString.Key: Any] = [.font: font]
+        var maxWidth: CGFloat = 0
+        for arrow in ["↓", "↑"] {
+            for number in ["100.0", "1023"] {
+                for unit in ["B", "KB", "MB", "GB"] {
+                    let line = "\(arrow) \(number) \(unit)/s"
+                    maxWidth = max(maxWidth, (line as NSString).size(withAttributes: attrs).width)
+                }
+            }
+        }
+        return maxWidth
     }
 
     @objc private func showAbout() {
